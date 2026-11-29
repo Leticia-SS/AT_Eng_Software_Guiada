@@ -32,6 +32,10 @@ def calcular_custo(distancia_km, plano_comerciante, db: Session) -> Decimal:
     if distancia < 0:
         raise ValueError("distancia_km não pode ser negativa.")
 
+    # Correção do Exercício 4: separa erro de entrada de erro de domínio.
+    if not isinstance(plano_comerciante, str) or not plano_comerciante.strip():
+        raise ValueError("plano_comerciante deve ser uma string não vazia.")
+
     # consulta parametrizada: o nome do plano nunca entra na string do SQL
     linha = db.execute(
         text("SELECT tarifa_km, tarifa_minima FROM planos WHERE nome = :nome"),
