@@ -9,9 +9,20 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import DateTime, String, Uuid, create_engine
+# [Rodada 1] Boolean e Float entraram para o modelo Entregador
+from sqlalchemy import Boolean, DateTime, Float, String, Uuid, create_engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
+# [Rodada 5] localizar_local e _haversine_km saíram do main.py e foram para src/utils/geo.py
+from src.utils.geo import (
+    EnderecoInvalidoError,
+    EnderecoNaoLocalizavelError,
+    _haversine_km,
+    localizar_local,
+)
+# [Rodada 3] função de atribuição em módulo separado
+from src.services.atribuicao import atribuir_entregador
 
 logger = logging.getLogger("entregas")
 
@@ -50,7 +61,20 @@ class Entrega(Base):
     janela_inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     janela_fim: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default=StatusEntrega.PENDENTE.value)
+    # [Rodada 2] campo novo: entregador atribuído (nullable, sem FK por enquanto)
+    entregador_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+# [Rodada 1] modelo novo: entregador
+class Entregador(Base):
+    __tablename__ = "entregadores"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    nome: Mapped[str] = mapped_column(String, nullable=False)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    disponivel: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
 # ---------------------------------------------------------------------------
@@ -104,6 +128,8 @@ class EntregaIn(BaseModel):
 class EntregaOut(BaseModel):
     id: uuid.UUID
     status: StatusEntrega
+    # [Rodada 4] retorno passa a incluir o entregador atribuído (ou None)
+    entregador_id: uuid.UUID | None = None
     criado_em: datetime
 
 
@@ -146,11 +172,23 @@ def get_comerciante_id(
 # ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # [Rodada 1] create_all agora cria também a tabela entregadores
     Base.metadata.create_all(engine)
     yield
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+# [Rodada 6] erros de endereço viram 422 (erro de entrada do cliente)
+ERROS_ENDERECO = (EnderecoInvalidoError, EnderecoNaoLocalizavelError)
+
+
+def _erro_422_origem(endereco: str) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail=f"Endereço de origem inválido ou não localizável: {endereco!r}",
+    )
 
 
 @app.post("/entregas", response_model=EntregaOut, status_code=status.HTTP_201_CREATED)
@@ -177,6 +215,12 @@ def criar_entrega(
         criado_em=agora,
     )
 
+    # [Rodada 6] valida a origem ANTES do commit: se não localizar, não persiste e devolve 422
+    try:
+        localizar_local(entrega.endereco_origem)
+    except ERROS_ENDERECO:
+        raise _erro_422_origem(entrega.endereco_origem)
+
     try:
         db.add(entrega)
         db.commit()
@@ -188,4 +232,25 @@ def criar_entrega(
             detail="Erro interno do servidor",
         )
 
-    return EntregaOut(id=entrega.id, status=StatusEntrega.PENDENTE, criado_em=entrega.criado_em)
+    # [Rodada 4] atribuição automática do entregador mais próximo
+    try:
+        entregador = atribuir_entregador(entrega, db, localizar_local=localizar_local)
+    except ERROS_ENDERECO:
+        # [Rodada 6] rede de segurança: não deveria acontecer, a origem já foi validada
+        logger.exception("Origem falhou na atribuição após validação (entrega %s)", entrega.id)
+        raise _erro_422_origem(entrega.endereco_origem)
+    except SQLAlchemyError:
+        # [Rodada 4] erro de banco na atribuição: entrega fica PENDENTE sem entregador
+        logger.exception("Falha ao atribuir entregador à entrega %s", entrega.id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Erro interno do servidor",
+        )
+
+    # entregador is None -> entrega continua PENDENTE, entregador_id fica None
+    return EntregaOut(
+        id=entrega.id,
+        status=StatusEntrega.PENDENTE,
+        entregador_id=entrega.entregador_id,
+        criado_em=entrega.criado_em,
+    )
