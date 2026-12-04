@@ -1,4 +1,4 @@
-# Pair programming: atribuição automática de entregador
+# Pair programming: atribuição automática de entregador (Tarefa 3)
 
 Sessão de pair programming com o assistente de IA para implementar a atribuição automática da entrega ao entregador disponível mais próximo. Cada rodada alterna entre especificar um passo e revisar o trecho gerado antes de avançar. O código final fica em `src/main.py` (modelos e endpoint), `src/utils/geo.py` (localização e haversine) e `src/services/atribuicao.py` (função de atribuição).
 
@@ -65,3 +65,34 @@ Sessão de pair programming com o assistente de IA para implementar a atribuiç�
 ## Estado final do pair programming
 
 Seis rodadas registradas. A funcionalidade está implementada em `src/main.py` (modelo `Entregador`, campo `entregador_id`, endpoint com validação de origem e chamada da atribuição), `src/utils/geo.py` (`localizar_local` e `_haversine_km`) e `src/services/atribuicao.py` (`atribuir_entregador`). Pendências conhecidas e conscientes: validação do destino (Exercício 9), entrega órfã no `500` da atribuição (Exercício 15, idempotência), `with_for_update` ao migrar para Neon (Exercício 15) e consolidação da haversine duplicada (Exercício 15).
+
+## Testes derivados da especificação (Tarefa 4)
+
+**Prompt pedido para a IA:** "A partir da especificação da funcionalidade 'atribuir automaticamente a solicitação de entrega ao entregador disponível mais próximo', gere casos de teste em Python com `pytest` cobrindo três cenários obrigatórios: (1) mais de um entregador disponível, (2) apenas um entregador disponível, (3) nenhum entregador disponível; inclua também um caso de erro de banco (`SQLAlchemyError`) que verifique o rollback. Use o padrão do projeto (SQLAlchemy 2.x, `Session`, modelo `Entregador` com `latitude`/`longitude`/`disponivel`, `Entrega` com `endereco_origem`/`entregador_id`). Não implemente a função; só os testes."
+
+**O que a IA gerou:** 10 testes em `tests/test_atribuir_entregador.py`, com SQLite em memória e `StaticPool`, geocodificação injetada (`localizar_fake` com coordenadas fixas), asserções que recarregam a linha do banco (`expire_all` + `get`) e falha de banco simulada com `patch` no `commit` e com `event.listen` na consulta.
+
+**Cobertura dos cenários obrigatórios:**
+
+- **Mais de um disponível:** escolhe o mais próximo (inserido no meio da ordem, para não depender da ordem das linhas); o mesmo entregador não é escolhido em duas entregas seguidas; o mais próximo indisponível é ignorado.
+- **Apenas um disponível:** escolhe o único livre mesmo estando longe, com outros mais perto ocupados; escolhe o único cadastrado.
+- **Nenhum disponível:** retorna `None`, `entregador_id` fica `None` e o status continua `PENDENTE`, com tabela vazia e com todos indisponíveis; `localizar_local` não é chamado.
+- **Erro de banco:** falha no `commit` e falha na consulta relançam `SQLAlchemyError`, chamam `rollback` uma vez e deixam entrega e entregador como estavam.
+
+**Validação da própria suíte:** a IA rodou os testes contra uma implementação descartável (não entregue) e testou mutações: trocou `min` por `max` e removeu o `rollback`, e 5 testes falharam como esperado, então a suíte detecta esses dois erros.
+
+**Ajuste necessário no repo:** os imports precisam ser `from src.main import Base, Entrega, Entregador, StatusEntrega` e `from src.services.atribuicao import atribuir_entregador` (a IA gerou `from main import ...`). O arquivo vai para `tests/test_atribuir_entregador.py`.
+
+**Resultado da execução no repo:**
+
+Para permitir a execução manual, foram criados dois scripts auxiliares em `scripts/`: `gerar_token.py`, que gera um JWT de teste assinado com o `JWT_SECRET` do projeto e com `sub = "comerciante-1"`, usado no botão Authorize do Swagger; e `popular_entregadores.py`, que insere dois entregadores no banco (um perto da Praça Mauá e um na Av. Paulista) com `disponivel = True`. Os prints do Swagger antes e depois da atribuição (com `entregador_id: null` e com o UUID do entregador) constam no relatório técnico em PDF, na seção do Exercício 5.
+
+Os testes foram executados contra o código do repo, com o `uvicorn` rodando localmente. Para demonstrar os três cenários obrigatórios, o banco foi populado com dois entregadores: um perto da Praça Mauá (origem) e um longe (Av. Paulista, São Paulo). Foram feitas três chamadas seguidas ao `POST /entregas` com o mesmo payload (origem `Praca Maua, Rio de Janeiro`, destino `Maracana, Rio de Janeiro`, janela `2026-12-10T10:00:00Z` a `2026-12-10T12:00:00Z`):
+
+- **1ª chamada:** `201` com `entregador_id` = UUID do entregador perto (Praça Mauá). Cenário "mais de um disponível": escolheu o mais próximo.
+- **2ª chamada:** `201` com `entregador_id` = UUID do entregador longe (São Paulo). Cenário "apenas um disponível": o mais próximo já estava `disponivel = False`, então escolheu o único que restou.
+- **3ª chamada:** `201` com `entregador_id: null`. Cenário "nenhum disponível": os dois estavam indisponíveis, a atribuição retornou `None` e a entrega ficou `PENDENTE`.
+
+O `status` permaneceu `PENDENTE` nas três chamadas, porque o modelo só tem esse status; o vínculo é registrado pelo `entregador_id`. A execução confirmou o comportamento esperado da spec e dos testes automatizados.
+
+**Evidências:** prints do Swagger (`POST /entregas` com `entregador_id: null` e com o UUID do entregador atribuído) no relatório PDF; scripts auxiliares em `scripts/gerar_token.py` e `scripts/popular_entregadores.py`.

@@ -254,3 +254,4 @@ def criar_entrega(
         entregador_id=entrega.entregador_id,
         criado_em=entrega.criado_em,
     )
+

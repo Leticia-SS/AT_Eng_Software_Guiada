@@ -20,6 +20,8 @@ def atribuir_entregador(
     Retorna o Entregador escolhido, ou None se não houver ninguém disponível.
     Marca o entregador como indisponível no mesmo commit do vínculo (Rodada 4).
     """
+    from src.main import Entregador
+
     try:
         disponiveis = db.scalars(
             select(Entregador).where(Entregador.disponivel.is_(True))

@@ -10,11 +10,11 @@
 **Camada de serviço incluída:**
 
 * `_haversine_km` (de `calcular_tempo_base`): reaproveitada para medir a distância entre a origem da entrega e o entregador. Por quê: "mais próximo" exige distância geográfica; não faz sentido reescrever.
-* `entrega_service` (persistência da entrega): usada para salvar o `entregador_id` após a atribuição. Por quê: o vínculo precisa ser persistido.
+* Persistência da entrega (SQLAlchemy `Session`): usada para salvar o `entregador_id` após a atribuição. *Por quê:* o vínculo precisa ser persistido.
 
 **Endpoint incluído:**
 
-* `POST /entregas` (`src/main.py`): ponto onde a atribuição é disparada depois de criar a entrega. Por quê: é o gatilho da funcionalidade.
+* `POST /entregas` (`src/main.py`): ponto onde a atribuição é disparada depois de criar a entrega. *Por quê:* é o gatilho da funcionalidade.
 
 **O que foi descartado e por quê:**
 
