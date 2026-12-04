@@ -1,5 +1,3 @@
-# prototipo-lowcode-testes.md
-
 ## 1. Protótipo criado a partir de linguagem natural e validações esperadas
 
 **Prompt usado nas ferramentas (V0 e Lovable):**
