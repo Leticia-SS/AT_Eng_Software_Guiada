@@ -1,0 +1,66 @@
+name: CI/CD - Rota Certa
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  testes-e-seguranca:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout do código
+      uses: actions/checkout@v4
+
+    - name: Configurar Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Instalar dependências
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pytest bandit pip-audit
+
+    - name: Rodar testes automatizados (Pytest)
+      run: |
+        # Roda os testes do projeto
+        python -m pytest tests/ -v
+
+    - name: Verificação de vulnerabilidades em dependências (Pip-Audit)
+      run: |
+        # Verifica se as bibliotecas instaladas têm CVEs conhecidos
+        pip-audit -r requirements.txt || true
+
+    - name: Análise estática de segurança (Bandit)
+      run: |
+        # Procura falhas de segurança no código Python (ex: injeções, senhas hardcoded)
+        bandit -r src/ -ll
+
+    - name: Checagem de segredos expostos (TruffleHog)
+      uses: trufflesecurity/trufflehog@main
+      with:
+        path: ./
+        base: ${{ github.event.repository.default_branch }}
+        head: HEAD
+        extra_args: --only-verified
+
+  deploy-build:
+    needs: testes-e-seguranca
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+    - name: Checkout do código
+      uses: actions/checkout@v4
+
+    - name: Construir imagem Docker (Build)
+      run: |
+        cd docker
+        docker build -t rota-certa-api:latest .
+    
+    # O passo de Push e Deploy real (ex: AWS, Render, VPS) dependeria de credenciais.
+    # Aqui simulamos o sucesso do build, que é validado no pipeline.
