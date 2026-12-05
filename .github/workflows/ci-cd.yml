@@ -44,8 +44,6 @@ jobs:
       uses: trufflesecurity/trufflehog@main
       with:
         path: ./
-        base: ${{ github.event.repository.default_branch }}
-        head: HEAD
         extra_args: --only-verified
 
   deploy-build:
@@ -59,8 +57,8 @@ jobs:
 
     - name: Construir imagem Docker (Build)
       run: |
-        cd docker
-        docker build -t rota-certa-api:latest .
+        # O contexto é a raiz do projeto (.), e o Dockerfile está na pasta docker/
+        docker build -t rota-certa-api:latest -f docker/Dockerfile .
     
     # O passo de Push e Deploy real (ex: AWS, Render, VPS) dependeria de credenciais.
     # Aqui simulamos o sucesso do build, que é validado no pipeline.
