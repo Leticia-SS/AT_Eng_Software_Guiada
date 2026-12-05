@@ -62,6 +62,7 @@ def perguntar_ollama(pergunta, contexto):
     req = urllib.request.Request(OLLAMA_URL, data=dados, headers={"Content-Type": "application/json"}, method="POST")
     
     try:
+        # nosec B310: A URL é fixa (localhost), não vem de entrada do usuário.
         with urllib.request.urlopen(req, timeout=120) as resposta:
             corpo = json.loads(resposta.read().decode("utf-8"))
             return corpo["message"]["content"]
