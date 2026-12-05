@@ -3,3 +3,4 @@ uvicorn
 sqlalchemy
 pyjwt
 python-multipart
+psycopg[binary]
